@@ -1,0 +1,5 @@
+name: cyber_outage
+extends: baseline
+description: TOS outage 24h, manual fallback at 30% capacity.
+overrides:
+  events.append: {name: tos_cyberattack, type: system_outage, start_h: 100, duration: 24, affects: ["system:tos"], recovery_ramp_h: 8}

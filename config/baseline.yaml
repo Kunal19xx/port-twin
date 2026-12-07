@@ -1,0 +1,15 @@
+# Baseline simulation configuration (see port_twin/config.py : SimConfig)
+seed: 42
+horizon_h: 336
+warmup_h: 24
+data_dir: data/raw
+policies:
+  berth_allocation: fcfs
+  crane_assignment: equal_split
+  yard_allocation: nearest_free_block
+  dispatching: nearest_idle
+enable:
+  weather: true
+  breakdowns: true
+  maintenance: true
+  labor_limits: true

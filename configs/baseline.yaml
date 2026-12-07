@@ -1,0 +1,106 @@
+# Baseline configuration. Schema: port_twin/config/schema.py. Every value is an ASSUMPTION until
+# calibrated (docs/ASSUMPTIONS.md). Synthetic-data-derived values are marked [SYN].
+schema_version: "1.0"
+name: baseline
+description: 4-berth, 12-block container terminal, synthetic parameters (development baseline).
+assumptions: [A-01, A-02, A-03, A-04, A-05, A-06, A-09, A-10, A-12, A-14, A-15, A-16, A-17, A-24]
+run: {horizon_h: 336, warmup_h: 24, seed: 42, replications: 30, mode: steady_state, start_weekday: 0}
+topology:
+  berths:
+    - {id: B1, length_m: 400, depth_m: 16.0, cranes: 3, max_cranes: 4, x_m: 0,    y_m: 0}
+    - {id: B2, length_m: 400, depth_m: 16.0, cranes: 3, max_cranes: 4, x_m: 420,  y_m: 0}
+    - {id: B3, length_m: 400, depth_m: 16.0, cranes: 3, max_cranes: 4, x_m: 840,  y_m: 0}
+    - {id: B4, length_m: 400, depth_m: 14.5, cranes: 3, max_cranes: 4, x_m: 1260, y_m: 0}
+  yard_blocks:
+    - {id: Y1,  bays: 34, rows: 6, tiers: 5, rtgs: 2, reefer_slots: 24, x_m: 0,   y_m: 300}
+    - {id: Y2,  bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 140, y_m: 300}
+    - {id: Y3,  bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 280, y_m: 300}
+    - {id: Y4,  bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 420, y_m: 300}
+    - {id: Y5,  bays: 34, rows: 6, tiers: 5, rtgs: 2, reefer_slots: 24, x_m: 0,   y_m: 420}
+    - {id: Y6,  bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 140, y_m: 420}
+    - {id: Y7,  bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 280, y_m: 420}
+    - {id: Y8,  bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 420, y_m: 420}
+    - {id: Y9,  bays: 34, rows: 6, tiers: 5, rtgs: 2, reefer_slots: 24, x_m: 0,   y_m: 540}
+    - {id: Y10, bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 140, y_m: 540}
+    - {id: Y11, bays: 34, rows: 6, tiers: 5, rtgs: 2, dg_allowed: true, x_m: 280, y_m: 540}
+    - {id: Y12, bays: 34, rows: 6, tiers: 5, rtgs: 2, x_m: 420, y_m: 540}
+  gate: {lanes_in: 6, lanes_out: 6, x_m: 700, y_m: 800}
+  rail: {tracks: 2, reach_stackers: 4, train_capacity_teu: 90, x_m: 100, y_m: 800}
+  itv_count: 24
+  detour_factor: 1.3
+  systems:
+    - {id: tos, serves: ["itv:*", "gate", "qc:*"], fallback_factor: 0.3}
+demand:
+  mode: stochastic
+  volume_scale: 1.0
+  container_scale: 0.15          # [SYN] dev speed-up; set 1.0 for calibrated runs (A-28)
+  vessel_interarrival_h: {dist: exponential, mean: 9.6, nonhomogeneous: {weekly_profile: [1.1, 1.0, 1.0, 0.9, 1.0, 1.0, 0.9]}}
+  vessel_delay_h: {dist: gamma, shape: 1.5, scale: 3.0}
+  max_wait_before_divert_h: 72
+  vessel_classes:
+    feeder:     {share: 0.50, loa_m: 180, draft_m: 9.5,  moves_per_call: {dist: uniform, min: 150,  max: 600},  max_cranes: 2, waiting_priority: 3}
+    panamax:    {share: 0.35, loa_m: 300, draft_m: 13.0, moves_per_call: {dist: uniform, min: 600,  max: 1800}, max_cranes: 3, waiting_priority: 2}
+    neopanamax: {share: 0.15, loa_m: 366, draft_m: 15.0, moves_per_call: {dist: uniform, min: 1500, max: 3500}, max_cranes: 4, waiting_priority: 1}
+  flows: {import_share: 0.45, export_share: 0.45, transshipment_share: 0.10, truck_share: 0.75,
+          reefer_share: 0.08, dangerous_share: 0.03, empty_share: 0.05, size_40ft_share: 0.6}
+  import_dwell_h: {dist: normal, mean: 60, sd: 40, min: 6, max: 240}
+  export_dwell_h: {dist: uniform, min: 8, max: 96}
+  transshipment_dwell_h: {dist: uniform, min: 12, max: 72}
+  customs_hold_prob: 0.05
+  customs_hold_h: {dist: uniform, min: 6, max: 48}
+  truck_arrival_jitter_h: {dist: normal, mean: 0, sd: 0.5}
+  train_interval_h: 12
+service:
+  quay_crane_move_time_min: {dist: lognormal, mean: 2.14, cv: 0.2}
+  rtg_move_time_min:        {dist: lognormal, mean: 3.0,  cv: 0.25}
+  itv_speed_m_per_min:      {dist: normal, mean: 417, sd: 33, min: 200, max: 600}
+  reach_stacker_move_time_min: {dist: lognormal, mean: 4.3, cv: 0.25}
+  gate_service_min:         {dist: normal, mean: 3.0, sd: 1.0, min: 0.5, max: 15}
+  rail_load_rate_teu_per_h: 24
+  berthing_time_h: 0.5
+  unberthing_time_h: 0.5
+  rehandle_model: occupancy_linear
+  rehandle_prob_at_full: 0.35
+  dual_cycle: false
+  export_cutoff_h_before_etd: 4
+reliability:
+  by_type:
+    QC:  {mtbf_h: 300, mttr_h: {dist: lognormal, mean: 6, cv: 0.5}, maintenance_interval_h: 720, maintenance_duration_h: 8}
+    RTG: {mtbf_h: 250, mttr_h: {dist: lognormal, mean: 5, cv: 0.5}, maintenance_interval_h: 720, maintenance_duration_h: 8}
+    ITV: {mtbf_h: 180, mttr_h: {dist: lognormal, mean: 3, cv: 0.5}, maintenance_interval_h: 720, maintenance_duration_h: 4}
+    RS:  {mtbf_h: 200, mttr_h: {dist: lognormal, mean: 4, cv: 0.5}, maintenance_interval_h: 720, maintenance_duration_h: 6}
+labor:
+  shifts: [{start_h: 0, length_h: 8}, {start_h: 8, length_h: 8}, {start_h: 16, length_h: 8}]
+  headcount: {qc_operator: 12, rtg_operator: 24, itv_driver: 24, rs_operator: 4, gate_clerk: 12, pilot: 4, tug_crew: 6}
+  absenteeism_rate: 0.04
+  overtime_max_h_per_shift: 2
+  overtime_premium: 1.5
+environment:
+  weather: {model: stochastic, wind_mean_ms: 6.0, wind_ar1: 0.95, wind_sd_ms: 0.8, storm_rate_per_day: 0.15,
+            storm_duration_h: {dist: uniform, min: 3, max: 12}, storm_wind_amp_ms: {dist: uniform, min: 10, max: 18}}
+  tide: {amplitude_m: 0.8, period_h: 12.42, under_keel_clearance_m: 0.5}
+  qc_stop_wind_ms: 20
+  rtg_stop_wind_ms: 22
+  itv_slow_visibility_km: 1.0
+policies:
+  berth_allocation: {name: fcfs}
+  crane_assignment: {name: equal_split}
+  yard_allocation: {name: nearest_free_block, params: {target_utilization: 0.75}}
+  dispatching: {name: nearest_idle}
+  maintenance: {name: preventive}
+  gate_appointment: {name: none}
+events: []
+costs:
+  vessel_waiting_cost_per_h: {feeder: 1500, panamax: 4000, neopanamax: 9000}
+  truck_waiting_cost_per_h: 60
+  revenue_per_teu: 180
+  labor_cost_per_h: {qc_operator: 45, rtg_operator: 40, itv_driver: 32, rs_operator: 38, gate_clerk: 28, pilot: 120, tug_crew: 60}
+  equipment_hourly_cost: {QC: 220, RTG: 95, ITV: 40, RS: 70}
+  energy_cost_per_move: 3.5
+  fuel_at_anchor_t_per_h: {feeder: 0.3, panamax: 0.8, neopanamax: 1.5}
+  fuel_price_per_t: 600
+  co2_price_per_t: 0
+  penalty_per_vessel_delay_h: 0
+  capex: {berth: 50000000, quay_crane: 12000000, yard_block: 8000000, gate_lane: 500000}
+  capex_life_years: 20
+  discount_rate: 0.08

@@ -1,0 +1,5 @@
+name: demand_growth_25
+extends: baseline
+description: Container volume +25% via CRN-safe thinning/duplication.
+overrides:
+  demand.volume_scale.scale: 1.25

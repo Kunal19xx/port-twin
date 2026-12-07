@@ -1,0 +1,6 @@
+name: compound_cyclone_strike_surge
+extends: baseline
+mode: compound
+description: Cyclone + QC strike + diverted-competitor demand surge, overlapping.
+compose: [cyclone_closure, quay_crane_strike, demand_growth_25]
+assumptions: [A-18]

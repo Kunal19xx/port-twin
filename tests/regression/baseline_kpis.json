@@ -1,0 +1,42 @@
+{
+ "berth_utilization_mean": [
+  0.20936073476488232,
+  1e-06
+ ],
+ "qc_moves_total": [
+  4007.5,
+  1e-06
+ ],
+ "qc_utilization_mean": [
+  0.02769492665564075,
+  1e-06
+ ],
+ "total_cost": [
+  1504181.162582226,
+  1e-06
+ ],
+ "vessel_service_mean_h": [
+  3.1378187569328926,
+  1e-06
+ ],
+ "vessel_turnaround_mean_h": [
+  10.760124115656968,
+  1e-06
+ ],
+ "vessel_wait_max_h": [
+  3.7516787197127686,
+  1e-06
+ ],
+ "vessel_wait_mean_h": [
+  0.2088826043582578,
+  1e-06
+ ],
+ "vessel_wait_median_h": [
+  0.0,
+  1e-06
+ ],
+ "vessel_wait_p95_h": [
+  0.993371889120184,
+  1e-06
+ ]
+}

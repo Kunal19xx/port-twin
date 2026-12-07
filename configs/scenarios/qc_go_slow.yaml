@@ -1,0 +1,5 @@
+name: qc_go_slow
+extends: baseline
+description: Partial strike - QC operators at 60% productivity for 72h.
+overrides:
+  events.append: {name: qc_goslow, type: go_slow, start_h: 72, duration: 72, affects: ["qc:*"], productivity_factor: 0.6}

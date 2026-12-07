@@ -1,0 +1,14 @@
+# Event type -> primitive actions (gist §4.4: new disruption types need config only).
+# {affects} expands to the event's `affects` selectors; cf/pf = event capacity_factor/productivity_factor.
+port_closure:    [{action: close, target: "{affects}"}]
+storm_day:       [{action: slow_down, target: "{affects}", productivity_factor: "{pf}"}]
+labor_strike:    [{action: remove_capacity, target: "{affects}", capacity_factor: "{cf}"}]
+go_slow:         [{action: slow_down, target: "{affects}", productivity_factor: "{pf}"}]
+equipment_fault: [{action: close, target: "{affects}"}]
+common_cause:    [{action: close, target: "{affects}"}]
+system_outage:   [{action: degrade, target: "{affects}", capacity_factor: "{cf}"}]
+rail_closure:    [{action: close, target: "rail"}]
+customs_delay:   [{action: slow_down, target: "customs", productivity_factor: "{pf}"}]
+construction:    [{action: remove_capacity, target: "{affects}", capacity_factor: "{cf}"}]
+demand_surge:    [{action: add_demand, target: "demand", params: {volume_multiplier: "{pf}"}}]
+fire_incident:   [{action: close, target: "{affects}"}]

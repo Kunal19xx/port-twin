@@ -1,0 +1,6 @@
+name: add_one_berth
+extends: baseline
+description: Add berth B5 (gist Q1).
+assumptions: [A-06]
+overrides:
+  topology.berths.append: {id: B5, length_m: 400, depth_m: 16.0, cranes: 3, max_cranes: 4, x_m: 1680, y_m: 0}

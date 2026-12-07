@@ -1,0 +1,15 @@
+name: cyclone_closure
+extends: baseline
+mode: single
+description: 3-day full port closure with ramp-down/up (gist Q2). Transient analysis.
+assumptions: [A-18, A-19]
+overrides:
+  run.mode: transient
+  run.horizon_h: 480
+  events.append:
+    name: cyclone_alpha
+    type: port_closure
+    start_h: 120
+    duration: {dist: triangular, min: 36, mode: 60, max: 96}
+    affects: [berths, yard, gate, rail]
+    recovery_ramp_h: 12

@@ -1,0 +1,11 @@
+name: sweep_cranes_demand
+extends: baseline
+mode: sweep
+description: Latin-hypercube over cranes per berth and demand scale (sensitivity / stress).
+sweep:
+  method: lhs
+  n_samples: 20
+  sweep_seed: 1
+  parameters:
+    "topology.berths[id=B1].cranes": {min: 2, max: 4}
+    "demand.volume_scale": {min: 0.8, max: 1.6}

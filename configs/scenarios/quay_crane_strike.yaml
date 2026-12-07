@@ -1,0 +1,14 @@
+name: quay_crane_strike
+extends: baseline
+description: Quay-crane operators strike for 48h from t=96 (gist Q3).
+assumptions: [A-16]
+overrides:
+  run.mode: transient
+  events.append:
+    name: qc_strike
+    type: labor_strike
+    start_h: 96
+    duration: 48
+    affects: ["labor:qc_operator"]
+    capacity_factor: 0.0
+    recovery_ramp_h: 6

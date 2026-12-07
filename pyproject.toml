@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "port-twin"
+version = "0.1.0"
+description = "Configuration-driven discrete-event digital twin of a container port (SimPy)."
+requires-python = ">=3.10"
+dependencies = [
+  "simpy>=4.1", "numpy>=1.24", "pandas>=2.0", "scipy>=1.10", "pydantic>=2.5",
+  "pyyaml>=6.0", "pyarrow>=14", "matplotlib>=3.7", "jinja2>=3.1",
+]
+[project.optional-dependencies]
+sensitivity = ["SALib>=1.4"]
+dashboard = ["streamlit>=1.30", "plotly>=5.18"]
+optimization = ["ortools>=9.8"]
+dev = ["pytest>=7", "pytest-cov", "hypothesis>=6", "ruff", "mypy", "pandas-stubs", "types-PyYAML"]
+[project.scripts]
+port-twin = "port_twin.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["port_twin*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "stub: depends on unimplemented code (auto-xfail on NotImplementedError)",
+  "slow: long-running statistical test",
+  "statistical: stochastic assertion; fixed seeds, tolerance documented in test",
+]
+addopts = "-q -ra"
+
+[tool.ruff]
+line-length = 110
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "D", "UP", "N"]
+ignore = ["D203", "D213"]
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D101", "D102", "D103"]
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "scipy.special.*", "pyarrow.*"]
+ignore_missing_imports = true
