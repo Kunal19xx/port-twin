@@ -347,3 +347,7 @@ def _handle_validate(args) -> int:
 def _assumption_rows(cfg) -> list:
     """Assumption checklist rows (IDs from docs/ASSUMPTIONS.md) for the review pack."""
     return [{"id": a, "statement": ""} for a in (cfg.assumptions or [])]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
