@@ -74,7 +74,16 @@ class MIPBerthPolicy(BerthAllocationPolicy):
     def _solve(self, cp_model: Any, candidates: list[Vessel], berths: list[Berth],
                now: float) -> dict[str, tuple[str, float]]:
         """One CP-SAT solve: minimise sum(weight_i * (start_i - ready_i)) + BIG * unassigned."""
-        horizon_slots = max(1, int(self.horizon_h / _SLOT_H))
+        base_slots = max(1, int(self.horizon_h / _SLOT_H))
+        # Extend the model horizon to cover the longest candidate (ready + service): a vessel whose
+        # service exceeds the planning horizon must NOT be dropped, else it can never be assigned
+        # and starves until diverted (baseline: 55 h service vs the default 48 h horizon).
+        need_slots = base_slots
+        for v in candidates:
+            ready_h = int(max(0.0, (v.t_arrival or 0.0) - now))
+            dur = max(1, int(round(float(v.record.est_service_h) / _SLOT_H)))
+            need_slots = max(need_slots, ready_h + dur)
+        horizon_slots = need_slots
         model = cp_model.CpModel()
         starts: dict[str, Any] = {}
         assigned: dict[str, Any] = {}
@@ -86,8 +95,6 @@ class MIPBerthPolicy(BerthAllocationPolicy):
         for v in candidates:
             ready_h = int(max(0.0, (v.t_arrival or 0.0) - now))  # slots from now
             dur = max(1, int(round(float(v.record.est_service_h) / _SLOT_H)))
-            if ready_h + dur > horizon_slots:  # cannot fit inside the horizon: leave to next re-solve
-                continue
             ready[v.vessel_id], durations[v.vessel_id] = ready_h, dur
             weights[v.vessel_id] = _PRIORITY_WEIGHTS.get(int(v.record.priority), _DEFAULT_WEIGHT)
             for b in berths:

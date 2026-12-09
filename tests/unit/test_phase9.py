@@ -84,6 +84,34 @@ def test_mip_berth_policy_without_ortools():
             MIPBerthPolicy().decide(None, [], [], None)  # _ortools() raises before any state access
 
 
+def test_mip_berth_assigns_vessel_longer_than_horizon():
+    """Regression: a vessel whose service time exceeds horizon_h must still be assigned.
+
+    Before the fix the CP-SAT model dropped candidates with ready+dur > horizon, so a 55 h
+    service vessel against the default 48 h horizon was never assigned and starved to
+    diversion (baseline run: wait_mean 16 h vs fcfs 0.18 h, 2 diversions).
+    """
+    from types import SimpleNamespace
+
+    from port_twin.policies.optimization import MIPBerthPolicy
+
+    try:
+        import ortools  # noqa: F401
+    except ImportError:
+        pytest.skip("ortools not installed")
+
+    def vessel(vid: str, eta: float, service_h: float, loa: float = 300.0):
+        return SimpleNamespace(vessel_id=vid, t_arrival=eta, loa_m=loa,
+                               record=SimpleNamespace(est_service_h=service_h, priority=1))
+
+    berth = SimpleNamespace(spec=SimpleNamespace(berth_id="B1", length_m=400.0), current_vessel=None)
+    ctx = SimpleNamespace(now=lambda: 0.0)
+    # service (60 h) far exceeds the default 48 h horizon: must still get a berth at t=0.
+    decision = MIPBerthPolicy().decide(vessel("V1", 0.0, 60.0), [vessel("V1", 0.0, 60.0)], [berth], ctx)
+    assert decision.berth_id == "B1"
+    assert decision.planned_start_h == 0.0
+
+
 def test_dashboard_discovers_finished_runs(tmp_path):
     from port_twin.dashboard.app import discover_runs, load_kpis
 
