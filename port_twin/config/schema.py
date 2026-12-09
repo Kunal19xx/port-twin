@@ -112,7 +112,7 @@ class SystemCfg(_Base):
 
     id: str
     serves: List[str]  # selectors, e.g. ["itv:*", "gate", "qc:*"]
-    fallback_factor: float = 0.3  # capacity factor while down (manual fallback)
+    fallback_factor: float = 0.3  # rate factor while degraded (manual fallback; applied as productivity)
 
 
 class TopologyCfg(_Base):

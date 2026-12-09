@@ -21,12 +21,18 @@ class ResourceRegistry:
     def __init__(self) -> None:
         """Empty registry."""
         self._by_id: dict[str, StatefulResource] = {}
+        self._system_serves: dict[str, list[str]] = {}
 
     def register(self, res: StatefulResource) -> None:
         """Add; duplicate id => ValueError."""
         if res.resource_id in self._by_id:
             raise ValueError(f"duplicate resource id '{res.resource_id}'")
         self._by_id[res.resource_id] = res
+
+    def register_system(self, sys_id: str, serves: list[str]) -> None:
+        """Record a system's ``serves`` selectors so 'system:<id>' expands to the resources it
+        serves (A-18). Call before any resolve of that selector."""
+        self._system_serves[sys_id] = list(serves)
 
     def resolve(self, selector: str) -> list[StatefulResource]:
         """Resolve a selector to resources; KeyError if nothing matches (config error, never silent).
@@ -46,7 +52,23 @@ class ResourceRegistry:
                 out[r.resource_id] = r
         return [out[k] for k in sorted(out)]
 
-    def _resolve_one(self, part: str, selector: str) -> list[StatefulResource]:
+    def _resolve_one(self, part: str, selector: str,
+                     _seen: frozenset[str] = frozenset()) -> list[StatefulResource]:
+        if ":" in part:
+            prefix, _, pattern = part.partition(":")
+            if prefix == "system" and pattern in self._system_serves:
+                # Expand to the resources the system serves (A-18).
+                if pattern in _seen:
+                    raise ValueError(
+                        f"system '{pattern}' serves itself transitively "
+                        f"(topology.systems cycle: {sorted(_seen | {pattern})})")
+                _seen = _seen | {pattern}
+                out: dict[str, StatefulResource] = {}
+                for sel in self._system_serves[pattern]:
+                    for r in self._resolve_one(sel.strip(), selector, _seen):
+                        out[r.resource_id] = r
+                if out:
+                    return list(out.values())
         if part in self._by_id:
             return [self._by_id[part]]
         if ":" in part:

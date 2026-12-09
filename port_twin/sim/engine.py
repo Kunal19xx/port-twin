@@ -147,6 +147,9 @@ class TerminalSimulation:
             sys_res = StatefulResource(ctx.env, f"system:{spec.id}", "system", 1,
                                        ["system", f"system:{spec.id}"], ctx)
             ctx.registry.register(sys_res)
+            # 'system:<id>' resolves to the resources this system serves (A-18): an outage must
+            # constrain real equipment, not the placeholder. Record before any resolve happens.
+            ctx.registry.register_system(spec.id, list(spec.serves))
 
         # labor pool (A-16): per-role capacity resources + shift manager
         from port_twin.sim.labor import LaborPool

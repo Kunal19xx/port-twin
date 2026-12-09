@@ -27,7 +27,7 @@ class DisruptionEngine:
         self.templates = load_templates("configs/event_templates.yaml")
         self.plans: list[tuple[EventCfg, list[ActionCfg], list[list[Any]]]] = []
         for ev in ctx.cfg.events:
-            actions = expand_event(ev, self.templates)
+            actions = [self._with_system_fallback(a, ev, ctx) for a in expand_event(ev, self.templates)]
             resolved: list[list[Any]] = []
             for action in actions:
                 if _is_virtual(action):
@@ -35,6 +35,49 @@ class DisruptionEngine:
                     continue
                 resolved.append(ctx.registry.resolve(action.target))  # KeyError = config error, fail fast
             self.plans.append((ev, actions, resolved))
+
+    def _with_system_fallback(self, action: ActionCfg, ev: EventCfg, ctx) -> ActionCfg:
+        """A-18: a template-driven system outage degrades the resources its system serves to that
+        system's ``fallback_factor``, applied as a *productivity* (rate) reduction (``slow_down``).
+        Every QC/ITV has base_capacity 1, so a capacity factor would floor to 0 = full stop - a
+        closure, not the "manual fallback at X%" a system (IT) outage means: the equipment still
+        runs, it just runs slower on manual fallback.
+
+        Robustness (fail fast, never silently drop intent):
+        - an event with explicit ``actions`` is returned untouched (the author is in control);
+        - non-rate actions (close/remove_capacity) keep their capacity/closure semantics;
+        - an explicit ``productivity_factor`` on the event wins over the fallback;
+        - a ``capacity_factor`` on a template-driven system outage is a misconfiguration - capacity
+          is meaningless across a heterogeneous served set (it would floor the QCs/ITVs to 0 while
+          only thinning the gate) - so raise rather than apply or drop it."""
+        if ev.actions or action.action not in ("degrade", "slow_down"):
+            return action
+        if not _targets_system(action.target):
+            return action
+        if action.productivity_factor is not None:
+            return action  # explicit rate override (template {pf}) wins
+        if ev.capacity_factor is not None:
+            raise ValueError(
+                f"event '{ev.name}': a system outage degrades the *rate* of the resources its system "
+                f"serves, not their capacity - a capacity factor on single-server resources (QC/ITV) "
+                f"floors to 0 = closure. Set productivity_factor (or rely on the system's "
+                f"fallback_factor); use close / port_closure for an actual closure.")
+        rate = self._system_fallback(action.target, ctx)
+        if rate is None:
+            return action
+        return action.model_copy(update={"action": "slow_down", "productivity_factor": float(rate)})
+
+    @staticmethod
+    def _system_fallback(target: str, ctx) -> float | None:
+        """Min ``fallback_factor`` over every ``system:<id>`` referenced in ``target`` (None if none)."""
+        factors: list[float] = []
+        for part in target.split("|"):
+            part = part.strip()
+            if part.startswith("system:"):
+                sys_id = part.split(":", 1)[1]
+                factors += [float(s.fallback_factor)
+                            for s in ctx.cfg.topology.systems if s.id == sys_id]
+        return min(factors) if factors else None
 
     def start(self) -> None:
         """Register processes: scheduled events, breakdowns, maintenance, common-cause, weather, systems."""
@@ -97,6 +140,11 @@ def _is_virtual(action: ActionCfg) -> bool:
     if action.action == "add_demand":
         return True
     return all(part.strip() in _VIRTUAL_TARGETS for part in action.target.split("|"))
+
+
+def _targets_system(target: str) -> bool:
+    """True if any union member of ``target`` is a 'system:<id>' selector."""
+    return any(part.strip().startswith("system:") for part in target.split("|"))
 
 
 def _duration_h(ev: EventCfg, rng: Any) -> float:
