@@ -20,11 +20,15 @@ def _occupancy_steps(moves: pd.DataFrame, span: tuple[float, float]) -> list[tup
     t0, t1 = span
     pts: list[tuple[float, float]] = [(t0, 0.0)]
     level = 0.0
-    for _, row in moves.sort_values("t", kind="stable").iterrows():
-        t = float(row.t)
+    # Zip over plain lists, NOT iterrows: the event frame is wide (~40 object columns) and
+    # iterrows materialises a Series per row.
+    moves = moves.sort_values("t", kind="stable")
+    for t, et, teu in zip(moves["t"].tolist(), moves["event_type"].astype(str).tolist(),
+                          moves["teu"].tolist()):
+        t = float(t)
         if t < t0 or t >= t1:
             continue
-        delta = float(row.teu) if str(row.event_type) == "yard_in" else -float(row.teu)
+        delta = float(teu) if et == "yard_in" else -float(teu)
         level = max(0.0, level + delta)
         pts.append((t, level))
     pts.append((t1, level))

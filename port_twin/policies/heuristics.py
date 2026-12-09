@@ -215,9 +215,12 @@ class NearestIdleDispatchPolicy(DispatchPolicy):
         for job in sorted(pending_jobs, key=lambda j: (j.get("due_h", 0.0), j.get("job_id", ""))):
             if not vehicles:
                 break
-            v = min(vehicles, key=lambda iv: (iv.travel_time_h(job["distance_m"], ctx.rng("policy.itv"), ctx),
-                                              iv.spec.equipment_id))
-            vehicles.remove(v)
+            # Key each vehicle ONCE (min() would re-call the key per comparison): travel_time_h
+            # consumes RNG and mutates km_driven, so identical call count + order => identical draws.
+            keys = [(iv.travel_time_h(job["distance_m"], ctx.rng("policy.itv"), ctx),
+                     iv.spec.equipment_id) for iv in vehicles]
+            best = min(range(len(keys)), key=lambda i: keys[i])  # first-min ties, same as min()
+            v = vehicles.pop(best)
             pairs.append((v, job))
         return pairs
 

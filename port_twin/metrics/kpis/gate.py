@@ -1,6 +1,7 @@
 """Gate KPIs."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from port_twin.metrics.kpis.base import (
@@ -45,24 +46,24 @@ def gate_kpis(events, intervals, window) -> dict:
         if "wait_h" in tin.columns else pd.Series(dtype=float)
     in_by_truck = tin.set_index(tin.truck_id.astype(str)).t.to_dict() if "truck_id" in tin else {}
     turns: list[float] = []
-    busy_h = 0.0
     if not tout_all.empty and "truck_id" in tout_all.columns and "turnaround_h" in tout_all.columns:
-        tout_by_truck = tout_all.set_index(tout_all.truck_id.astype(str))
-        for truck_id, t_in in in_by_truck.items():
-            if truck_id in tout_by_truck.index:
-                row = tout_by_truck.loc[truck_id]
-                if "turnaround_h" in tout_all.columns and pd.notna(row.get("turnaround_h")):
-                    turns.append(float(row["turnaround_h"]))
-                    busy_h += float(row["turnaround_h"])
+        # One vectorised lookup instead of a per-truck .loc scan of the exit frame.
+        ta = tout_all.set_index(tout_all.truck_id.astype(str))["turnaround_h"]
+        turns = [float(v) for v in ta.reindex(pd.Index(in_by_truck)).dropna()]
+    busy_h = sum(turns)
     # queue length: step function of trucks inside the gate over the window (admitted -> exited).
-    entries = [(float(r.t), 1) for _, r in tin.iterrows()]
-    exits = [(float(r.t), -1) for _, r in tout.iterrows()]
-    changes = sorted(entries + exits)
-    queue: list[float] = []
-    level = 0
-    for _, delta in changes:
-        level += delta
-        queue.append(float(level))
+    # Cumulative sum over merged +/-1 events instead of a Python sort+loop.
+    if len(tin) or len(tout):
+        t_in_arr = tin.t.to_numpy(dtype=float)
+        t_out_arr = tout.t.to_numpy(dtype=float)
+        t_all = np.concatenate([t_in_arr, t_out_arr])
+        d_all = np.concatenate([np.ones(len(tin)), -np.ones(len(tout))])
+        order = np.lexsort((d_all, t_all))  # by time; at equal t, exits (-1) before entries (+1)
+        queue_arr = np.cumsum(d_all[order])
+        queue_mean = float(queue_arr.mean()) if queue_arr.size else float("nan")
+        queue_peak = float(queue_arr.max()) if queue_arr.size else 0.0
+    else:
+        queue_mean, queue_peak = float("nan"), 0.0
     span = max(0.0, float(window.t1) - float(window.t0))
     peak_hour = 0.0
     if not tin.empty:
@@ -78,8 +79,8 @@ def gate_kpis(events, intervals, window) -> dict:
             "wait_p95_h": float(_safe_quantile(wait, 0.95)),
             "turnaround_mean_h": float(pd.Series(turns).mean()) if turns else float("nan"),
             "turnaround_p95_h": float(_safe_quantile(pd.Series(turns), 0.95)) if turns else float("nan"),
-            "queue_mean": float(pd.Series(queue).mean()) if queue else float("nan"),
-            "queue_peak": max(queue) if queue else 0.0,
+            "queue_mean": queue_mean,
+            "queue_peak": queue_peak,
             "lane_utilization": lane_util,
             "peak_hour_trucks": peak_hour,
             "compliance": float(compliance) if compliance == compliance else float("nan"),

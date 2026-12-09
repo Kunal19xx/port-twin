@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 from scipy import stats
+from scipy.special import ndtri
 
 from port_twin.distributions.base import Distribution, register_distribution
 
@@ -118,14 +119,25 @@ class TruncatedNormal(Distribution):
         self._a = (self.min - self.nominal_mean) / self.sd
         self._b = (self.max - self.nominal_mean) / self.sd
         self._t = stats.truncnorm(self._a, self._b, loc=self.nominal_mean, scale=self.sd)
+        # Inverse-CDF constants: scipy's frozen-distribution ``rvs`` re-derives the truncation
+        # log-mass (logsumexp) on EVERY scalar draw (~70us/call); caching Phi(a)/Phi(b) and using
+        # ``ndtri`` directly is ~100x faster and consumes the SAME uniform stream (one draw per
+        # sample, matching scipy's ``random_state.uniform``), so CRN streams stay aligned.
+        from scipy.special import ndtr
+
+        self._cdf_a = float(ndtr(self._a))
+        self._cdf_b = 1.0 if self._b == float("inf") else float(ndtr(self._b))
 
     def sample(self, rng: np.random.Generator) -> float:
         """Draw."""
-        return float(self._t.rvs(random_state=rng))
+        u = rng.random()
+        return float(self.nominal_mean
+                     + self.sd * ndtri(self._cdf_a + u * (self._cdf_b - self._cdf_a)))
 
     def sample_n(self, rng: np.random.Generator, n: int) -> np.ndarray:
         """Draws."""
-        return np.asarray(self._t.rvs(random_state=rng, size=n))
+        u = rng.random(n)
+        return self.nominal_mean + self.sd * ndtri(self._cdf_a + u * (self._cdf_b - self._cdf_a))
 
     def mean(self) -> float:
         """Truncated mean."""

@@ -1,6 +1,7 @@
 """Input validation for TerminalData (replay/historical inputs)."""
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from port_twin.data.schemas import TerminalData
@@ -30,7 +31,8 @@ def validate_data(data: TerminalData) -> list[str]:
 
     def _ids(rows: list[Any], attr: str, table: str) -> set[str]:
         vals = [getattr(r, attr) for r in rows]
-        dupes = sorted({v for v in vals if vals.count(v) > 1})
+        counts = Counter(vals)  # O(n); vals.count per unique id was O(n^2) on big tables
+        dupes = sorted(d for d, c in counts.items() if c > 1)
         for d in dupes:
             errors.append(f"{table}: duplicate {attr} '{d}'")
         return set(vals)

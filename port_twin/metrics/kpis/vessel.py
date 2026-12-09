@@ -1,6 +1,8 @@
 """Vessel & berth KPIs (gist §6). Each function is registered with a KPIDefinition."""
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 
 from port_twin.metrics.kpis.base import (
@@ -59,7 +61,8 @@ def turnaround_and_service(events: pd.DataFrame, intervals: pd.DataFrame, window
     dep = _events_in_window(events, window, "vessel_departure")
     arr = (_events_in_window(events, Window(t0=-1e9, t1=1e18), "vessel_arrival")
            .set_index("entity_id").t.to_dict())
-    tans = [row.t - arr.get(row.entity_id, row.t) for _, row in dep.iterrows()]
+    dep_ids = dep["entity_id"].astype(str)
+    tans = (dep.t.astype(float) - dep_ids.map(arr).fillna(dep.t.astype(float))).tolist()
     # service_h rides on vessel_departure: it closes unberthing_h after the crane work, so export
     # cutoff / customs waits that delay the departure (turnaround) do not inflate the service KPI.
     svcs = []
@@ -74,7 +77,8 @@ def turnaround_and_service(events: pd.DataFrame, intervals: pd.DataFrame, window
     # berth-hours: occupancy = departure - berth_start
     berth_starts = _events_in_window(events, Window(t0=-1e9, t1=1e18), "berth_start").set_index(
         "entity_id").t.to_dict()
-    occ = sum(dep_row.t - berth_starts.get(dep_row.entity_id, dep_row.t) for _, dep_row in dep.iterrows())
+    occ = float((dep.t.astype(float)
+                 - dep_ids.map(berth_starts).fillna(dep.t.astype(float))).sum())
     prod = moves / occ if occ > 0 else float("nan")
     return {"turnaround_mean_h": float(pd.Series(tans).mean()) if tans else float("nan"),
             "service_mean_h": float(pd.Series(svcs).mean()) if svcs else float("nan"),
@@ -119,11 +123,23 @@ def anchorage_queue(events: pd.DataFrame, intervals: pd.DataFrame, window: Windo
         "entity_id").t.to_dict()
     waiting: list[float] = []
     peak = 0
-    for t in range(int(max(window.t0, 0)), int(window.t1) + 1):
-        n = sum(1 for vid, ta in arrivals.set_index("entity_id").t.items()
-                if ta <= t and starts.get(vid, float("inf")) > t)
-        waiting.append(n)
-        peak = max(peak, n)
+    # Sweep once instead of rescanning every vessel at every hour: build +1/-1 delta events
+    # (arrival, berth start) and accumulate over the integer-hour grid.
+    hours = list(range(int(max(window.t0, 0)), int(window.t1) + 1))
+    if hours:
+        deltas: dict[int, int] = {}
+        for vid, ta in arrivals.set_index("entity_id").t.items():
+            h = int(math.ceil(float(ta)))
+            deltas[h] = deltas.get(h, 0) + 1
+            ts = starts.get(vid)
+            if ts is not None:
+                h2 = int(math.ceil(float(ts)))
+                deltas[h2] = deltas.get(h2, 0) - 1
+        level = sum(d for h, d in deltas.items() if h < hours[0])  # vessels in at/before window start
+        for h in hours:
+            level += deltas.get(h, 0)
+            waiting.append(float(level))
+            peak = max(peak, level)
     diverted = len(_events_in_window(events, window, "vessel_diverted"))
     return {"peak": float(peak), "mean": float(pd.Series(waiting).mean()) if waiting else float("nan"),
             "n_diverted": diverted}

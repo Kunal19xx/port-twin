@@ -29,13 +29,20 @@ def rail_kpis(events, intervals, window) -> dict:
     dwell: dict[str, float] = {}
     teu: dict[str, float] = {}
     arr_by_train = tin.set_index(tin.train_id.astype(str)).t.to_dict() if "train_id" in tin else {}
-    for _, row in tout.iterrows():
-        tid = str(row.get("train_id", ""))
-        if "dwell_h" in tout.columns and pd.notna(row.get("dwell_h")):
-            dwell[tid] = float(row["dwell_h"])
+    # Zip over plain lists, NOT iterrows (wide frame: a Series per row dominates).
+    tid_list = tout["train_id"].astype(str).tolist() if "train_id" in tout else [""] * len(tout)
+    has_dwell = "dwell_h" in tout.columns
+    has_teu = "teu" in tout.columns
+    dwell_vals = tout["dwell_h"].tolist() if has_dwell else [None] * len(tout)
+    teu_vals = tout["teu"].tolist() if has_teu else [None] * len(tout)
+    t_list = tout["t"].tolist()
+    for tid, t_out, dv, tv in zip(tid_list, t_list, dwell_vals, teu_vals):
+        tid = str(tid)
+        if has_dwell and dv is not None and pd.notna(dv):
+            dwell[tid] = float(dv)
         elif tid in arr_by_train:
-            dwell[tid] = max(0.0, float(row.t) - float(arr_by_train[tid]))
-        teu[tid] = float(row.teu) if "teu" in tout.columns and pd.notna(row.get("teu")) else 0.0
+            dwell[tid] = max(0.0, float(t_out) - float(arr_by_train[tid]))
+        teu[tid] = float(tv) if has_teu and tv is not None and pd.notna(tv) else 0.0
     ds = pd.Series(dwell, dtype=float)
     delay_s = pd.to_numeric(delay["delay_h"], errors="coerce").dropna() if "delay_h" in delay.columns \
         else pd.Series(dtype=float)

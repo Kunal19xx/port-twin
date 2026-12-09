@@ -86,22 +86,17 @@ def utilization(intervals: pd.DataFrame, entity_ids: list[str],
     sub = intervals[intervals.entity_id.isin(entity_ids)]
     if sub.empty:
         return float("nan")
-    denom = 0.0
-    numer = 0.0
-    for eid in entity_ids:
-        rows = sub[sub.entity_id == eid]
-        if rows.empty:
-            continue
-        excluded = 0.0
-        for _, r in rows.iterrows():
-            a0, a1 = max(r.t0, t0), min(r.t1, t1)
-            if a1 <= a0:
-                continue
-            if r.cause in exclude_causes:
-                excluded += a1 - a0
-            elif r.state in working_states:
-                numer += a1 - a0
-        denom += (t1 - t0) - excluded
+    # Vectorised overlap per interval instead of a per-entity/per-row Python loop:
+    # clip [t0, t1] to the window once, then sum by state/cause masks.
+    lo = sub.t0.clip(lower=t0).to_numpy(dtype=float)
+    hi = sub.t1.clip(upper=t1).to_numpy(dtype=float)
+    overlap = np.clip(hi - lo, 0.0, None)
+    cause_excl = sub.cause.astype(str).isin(exclude_causes).to_numpy()
+    state_work = sub.state.astype(str).isin(working_states).to_numpy()
+    excluded = float(overlap[cause_excl].sum())
+    numer = float(overlap[state_work & ~cause_excl].sum())
+    n_entities = sub.entity_id.nunique()
+    denom = n_entities * (t1 - t0) - excluded
     if denom <= 0:
         return float("nan")
     return float(min(1.0, numer / denom))

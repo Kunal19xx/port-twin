@@ -112,9 +112,13 @@ def apply_volume_scale(schedule: DemandSchedule, scale: float, streams: StreamFa
 
     cont = schedule.containers
     c_parts, cont_remap = [], {}
+    # Group once instead of a full-frame boolean scan per duplicated vessel.
+    cont_by_vessel = {str(k): g for k, g in cont.groupby(cont.vessel_id.astype(str))} \
+        if len(cont) else {}
+    new_by_base = {b: n for b, n in copies}
     for base, new in copies:
-        slice_ = cont[cont.vessel_id == base]
-        if slice_.empty:
+        slice_ = cont_by_vessel.get(base)
+        if slice_ is None or slice_.empty:
             continue
         slice_ = slice_.copy()
         suffix = "" if new == base else f"~{new.rsplit('~', 1)[1]}"
@@ -123,9 +127,8 @@ def apply_volume_scale(schedule: DemandSchedule, scale: float, streams: StreamFa
         slice_["container_id"] = slice_.container_id.map(old_to_new)
         slice_["vessel_id"] = new
         if "to_vessel_id" in slice_.columns:
-            new_by_base = {b: n for b, n in copies}
             slice_["to_vessel_id"] = slice_.to_vessel_id.map(
-                lambda x, m=new_by_base: m.get(str(x), ""))
+                lambda x: new_by_base.get(str(x), ""))
         c_parts.append(slice_)
     containers_out = pd.concat(c_parts, ignore_index=True) if c_parts else _empty(cont)
 
