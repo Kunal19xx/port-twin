@@ -236,10 +236,13 @@ def test_cli_validate_and_errors(tmp_path):
     assert main(["validate-config", "--config", baseline, "--scenario", "no_such.yaml"]) == 2
 
 
-def test_cli_calibrate_not_implemented(tmp_path):
+def test_cli_calibrate_requires_history(tmp_path):
     from port_twin.cli import main
 
-    assert main(["calibrate", "--config", "whatever.yaml"]) == 2
+    # Phase 8: calibrate is implemented; without --history it fails via SystemExit(2)
+    with pytest.raises(SystemExit) as exc:
+        main(["calibrate", "--config", "whatever.yaml"])
+    assert exc.value.code == 2
 
 
 def test_cli_run_writes_csv(tmp_path, workdir):

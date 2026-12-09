@@ -44,6 +44,12 @@ def breakdown_process(ctx, resource_id: str) -> Generator[Any, Any, Any]:
         wait = float(rng.exponential(mtbf))
         if params.clock == "operating":
             # operating clock: wait burns down only while the resource is 'working' (StateTracker).
+            # Calendar time advances at least as fast as the operating clock, so a drawn TTF that
+            # already exceeds the remaining horizon can never fire (and no later i.i.d. cycle can
+            # either) - skip the hourly burn-down instead of scanning to the horizon. No events or
+            # shared state are touched by the burn-down loop, so this never changes the event log.
+            if wait >= ctx.cfg.run.horizon_h - ctx.now():
+                return
             remaining = wait
             while remaining > 1e-9:
                 yield env.timeout(min(remaining, 1.0))

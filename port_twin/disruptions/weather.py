@@ -78,6 +78,7 @@ def weather_process(ctx) -> Generator[Any, Any, Any]:
     berth_ids = sorted(res.resource_id for res in ctx.registry.all().values() if res.kind == "berth")
     stopped: dict[str, bool] = {}  # resource_id -> currently stopped by weather
     berth_blocked = False
+    itv_slowed = False  # applied-state memo: constraints are only touched on transitions
 
     def _res(rid: str) -> Any:
         return ctx.registry.all()[rid]
@@ -134,11 +135,14 @@ def weather_process(ctx) -> Generator[Any, Any, Any]:
                 _stop(rid)
             elif stopped.get(rid) and wind < env_cfg.rtg_stop_wind_ms - resume_below:
                 _resume(rid)
-        # ITV slow in low visibility
-        if vis < env_cfg.itv_slow_visibility_km:
+        # ITV slow in low visibility (transition-only: idempotent re-application every hour would
+        # scan all ITVs x horizon hours for no state change)
+        if vis < env_cfg.itv_slow_visibility_km and not itv_slowed:
+            itv_slowed = True
             for rid in itv_ids:
                 _slow(rid, "weather:itv_visibility", env_cfg.itv_slow_factor)
-        else:
+        elif vis >= env_cfg.itv_slow_visibility_km and itv_slowed:
+            itv_slowed = False
             for rid in itv_ids:
                 _unslow(rid, "weather:itv_visibility")
         # vessel MOVEMENTS blocked below min visibility: a flag + events, NOT a berth constraint -

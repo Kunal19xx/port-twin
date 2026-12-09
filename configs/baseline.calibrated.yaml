@@ -1,0 +1,6 @@
+extends: baseline
+description: auto-calibrated from /tmp/pytest-of-kunal/pytest-8/test_cli_calibrate_fit_only0/history
+overrides:
+  demand.vessel_delay_h:
+    dist: exponential
+    mean: 1.8470485031737456

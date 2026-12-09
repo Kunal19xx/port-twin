@@ -75,9 +75,13 @@ def _backlog_containers(events: pd.DataFrame, window: Window, cfg: Any) -> int:
         return 0
     if target <= 0:
         return 0
-    yin = _events_in_window(events, window, "yard_in").set_index("container_id").t.astype(float)
+    yin_all = _events_in_window(events, window, "yard_in")
+    # A short run may emit no container-level events at all -> the log then lacks the extra columns.
+    yin = (yin_all.set_index("container_id").t.astype(float)
+           if not yin_all.empty and "container_id" in yin_all.columns else pd.Series(dtype=float))
     yout = _events_in_window(events, window, "yard_out")
-    t_out = yout.groupby("container_id").t.min().astype(float) if not yout.empty else pd.Series(dtype=float)
+    t_out = (yout.groupby("container_id").t.min().astype(float)
+             if not yout.empty and "container_id" in yout.columns else pd.Series(dtype=float))
     exceeded = 0
     for cid, t_in in yin.items():
         dwell = float(t_out.get(cid, window.t1)) - float(t_in)  # censored: elapsed so far

@@ -16,15 +16,32 @@ _DOWN_ENDS = ("breakdown_end", "maintenance_end", "weather_resume")
 
 
 def _of(events: pd.DataFrame, event_type: str) -> pd.DataFrame:
-    """Rows of ``events`` whose event_type equals ``event_type`` (category-safe)."""
+    """Rows of ``events`` whose event_type equals ``event_type`` (category-safe).
+
+    Deliberately NOT memoised in ``events.attrs``: pandas ``concat``/``__finalize__`` compares
+    ``attrs`` with ``==``, and a cached DataFrame there makes the comparison return a DataFrame
+    -> 'truth value is ambiguous'. Cold-path callers only; hot paths use ``_first_times``.
+    """
     return events[events["event_type"].astype(str) == event_type]
 
 
-def _time(events: pd.DataFrame, event_type: str, entity_id: str) -> float | None:
-    """Earliest ``t`` of ``event_type`` for ``entity_id``, or None when absent."""
-    rows = _of(events, event_type)
-    rows = rows[rows["entity_id"] == entity_id]
-    return float(rows["t"].iloc[0]) if not rows.empty else None
+def _first_times(events: pd.DataFrame) -> dict:
+    """``(event_type, entity_id) -> earliest t``, built in one zip pass over plain lists.
+
+    Deliberately no ``events.attrs`` memoisation: pyarrow refuses tuple keys when serialising
+    attrs (warning per parquet write), and pandas ``__finalize__`` compares attrs with ``==``.
+    Callers build it once and reuse the dict; the per-call ``astype(str)`` scan is one pass
+    over the finished, immutable log.
+    """
+    first: dict[tuple[str, str], float] = {}
+    for et, eid, t in zip(events["event_type"].astype(str).tolist(),
+                          events["entity_id"].astype(str).tolist(),
+                          events["t"].tolist()):
+        key = (et, eid)
+        cur = first.get(key)
+        if cur is None or t < cur:
+            first[key] = float(t)
+    return first
 
 
 def _berth_stays(events: pd.DataFrame) -> List[tuple[str, float, float, str]]:
@@ -36,12 +53,15 @@ def _berth_stays(events: pd.DataFrame) -> List[tuple[str, float, float, str]]:
     horizon_inf = float("inf")
     stays: List[tuple[str, float, float, str]] = []
     starts = _of(events, "service_start")
-    for _, row in starts.iterrows():
-        vid = str(row["entity_id"])
-        t0 = float(row["t"])
-        bid = str(row["berth_id"])
-        t1 = _time(events, "vessel_departure", vid)
-        stays.append((bid, t0, t1 if t1 is not None else horizon_inf, vid))
+    if starts.empty:  # short runs emit no service_start -> the optional columns don't even exist
+        return stays
+    first_times = _first_times(events)
+    for vid, t0, bid in zip(starts["entity_id"].astype(str).tolist(),
+                            starts["t"].tolist(),
+                            starts["berth_id"].astype(str).tolist()):
+        vid = str(vid)
+        t1 = first_times.get(("vessel_departure", vid))
+        stays.append((bid, float(t0), t1 if t1 is not None else horizon_inf, vid))
     return stays
 
 
@@ -84,11 +104,15 @@ def check_vessel_time_order(events) -> List[str]:
     """
     order = ("vessel_arrival", "service_start", "berth_start", "service_end", "vessel_departure")
     violations: List[str] = []
+    # Single pass to build (event_type, entity_id) -> earliest t (shared, see _first_times).
+    # Per-vessel pandas mask operations on the wide event frame cost milliseconds each;
+    # with ~1000 vessels x 5 types that dominates the whole check.
+    first_t = _first_times(events)
     departed = _of(events, "vessel_departure")
     for vid in sorted(departed["entity_id"].astype(str).unique()):
         stamps: dict[str, float] = {}
         for kind in order:
-            t = _time(events, kind, vid)
+            t = first_t.get((kind, vid))
             if t is not None:
                 stamps[kind] = t
         for earlier, later in zip(order, order[1:]):
@@ -106,13 +130,21 @@ def check_container_conservation(events, expected_manifest) -> List[str]:
     loc: Dict[str, str] = {}
     block: Dict[str, str] = {}
     n_in = n_out = 0
-    yard_events = pd.concat([_of(events, et) for et in ("yard_in", "yard_out", "rehandle")],
-                            ignore_index=True) if not events.empty else events
-    if not yard_events.empty:
-        yard_events = yard_events.sort_values("t", kind="stable")
-    for _, row in (yard_events.iterrows() if not yard_events.empty else []):
-        etype = str(row["event_type"])
-        cid = str(row["container_id"])
+    # Zip over plain lists, NOT iterrows: each iterrows call on the wide frame deepcopies its
+    # metadata (~8 ms/row). A short run may carry no container-level columns at all -> nothing to do.
+    if "container_id" in events.columns:
+        wanted = {"yard_in", "yard_out", "rehandle"}
+        moves = [(t, et, cid, blk) for t, et, cid, blk in
+                 zip(events["t"].tolist(),
+                     events["event_type"].astype(str).tolist(),
+                     events["container_id"].astype(str).tolist(),
+                     events["block_id"].astype(str).tolist() if "block_id" in events.columns
+                     else [""] * len(events))
+                 if et in wanted]
+        moves.sort(key=lambda m: m[0])  # replay in TIME order (a retrieval emits 'rehandle' before its 'yard_out')
+    else:
+        moves = []
+    for _t, etype, cid, blk in moves:
         if etype == "yard_in":
             n_in += 1
             if loc.get(cid) == "yard":
@@ -120,7 +152,7 @@ def check_container_conservation(events, expected_manifest) -> List[str]:
             elif loc.get(cid) == "departed":
                 violations.append(f"container {cid}: yard_in after yard_out")
             loc[cid] = "yard"
-            block[cid] = str(row["block_id"])
+            block[cid] = blk
         elif etype == "yard_out":
             n_out += 1
             if loc.get(cid) != "yard":
@@ -147,19 +179,17 @@ def check_yard_capacity(events, cfg) -> List[str]:
     """Occupancy per block never exceeds capacity; reefer/DG constraints respected."""
     violations: List[str] = []
     capacity = {b.id: b.bays * b.rows * b.tiers for b in cfg.topology.yard_blocks}
-    moves = pd.concat([_of(events, "yard_in"), _of(events, "yard_out")], ignore_index=True) \
+    moves = events[events["event_type"].astype(str).isin({"yard_in", "yard_out"})] \
         if not events.empty else events
     if moves.empty:
         return violations
+    # Zip over plain lists, NOT iterrows: per-row metadata deepcopies dominate long horizons.
     moves = moves.sort_values("t", kind="stable")
     occupancy: Dict[str, float] = {}
-    for _, row in moves.iterrows():
-        bid = str(row["block_id"])
-        teu = float(row["teu"])
-        if str(row["event_type"]) == "yard_in":
-            occupancy[bid] = occupancy.get(bid, 0.0) + teu
-        else:
-            occupancy[bid] = occupancy.get(bid, 0.0) - teu
+    for et, bid, teu in zip(moves["event_type"].astype(str).tolist(),
+                            moves["block_id"].astype(str).tolist(),
+                            moves["teu"].tolist()):
+        occupancy[bid] = occupancy.get(bid, 0.0) + (teu if et == "yard_in" else -teu)
         cap = capacity.get(bid)
         if cap is None:
             violations.append(f"yard block {bid}: not present in config topology")
@@ -197,8 +227,8 @@ def check_interval_integrity(intervals) -> List[str]:
     for eid, rows in intervals.groupby("entity_id"):
         ivs = rows.sort_values("t0", kind="stable")
         prev_end: float | None = None
-        for _, r in ivs.iterrows():
-            t0, t1 = float(r["t0"]), float(r["t1"])
+        for t0, t1 in zip(ivs["t0"].tolist(), ivs["t1"].tolist()):
+            t0, t1 = float(t0), float(t1)
             if t1 < t0 - _EPS:
                 violations.append(f"entity {eid}: interval t1={t1} < t0={t0}")
             if prev_end is not None and t0 < prev_end - _EPS:
@@ -221,13 +251,17 @@ def check_resource_never_exceeds_effective_capacity(events) -> List[str]:
     rows = events[events["event_type"].astype(str).isin(relevant)] if not events.empty else events
     if rows.empty:
         return violations
+    # zip over columns, NOT iterrows: the event log is a wide frame (~40 object columns) and
+    # iterrows materialises a Series per row - ~8 ms/row, minutes on long horizons.
+    rows = rows.sort_values("t", kind="stable")
+    etypes = rows["event_type"].astype(str).tolist()
+    rids = rows["resource_id"].astype(str).tolist()
+    caps = rows["capacity"].tolist()
     down: Dict[str, int] = {}
     capacity: Dict[str, float] = {}
-    for _, r in rows.sort_values("t", kind="stable").iterrows():
-        et = str(r["event_type"])
-        rid = str(r["resource_id"])
+    for et, rid, cap in zip(etypes, rids, caps):
         if et == "resource_state":
-            capacity.setdefault(rid, float(r["capacity"]))  # first state = base pool size
+            capacity.setdefault(rid, float(cap))  # first state = base pool size
             continue
         if et in _DOWN_STARTS:
             down[rid] = down.get(rid, 0) + 1
@@ -235,10 +269,10 @@ def check_resource_never_exceeds_effective_capacity(events) -> List[str]:
             if down.get(rid, 0) <= 0:
                 violations.append(f"resource {rid}: '{et}' without a matching start")
             down[rid] = down.get(rid, 0) - 1
-        cap = capacity.get(rid, float("inf"))
-        if down[rid] > cap:
+        c = capacity.get(rid, float("inf"))
+        if down[rid] > c:
             violations.append(
-                f"resource {rid}: {down[rid]} simultaneous down units exceed base capacity {cap}")
+                f"resource {rid}: {down[rid]} simultaneous down units exceed base capacity {c}")
     for rid, n in sorted(down.items()):
         if n != 0:
             violations.append(f"resource {rid}: {n} down unit(s) never released by horizon end")
